@@ -1,6 +1,8 @@
 // Boost.Geometry (aka GGL, Generic Geometry Library)
 
-// Copyright (c) 2016-2018 Oracle and/or its affiliates.
+// Copyright (c) 2025 Adam Wulkiewicz, Lodz, Poland.
+
+// Copyright (c) 2016-2020 Oracle and/or its affiliates.
 // Contributed and/or modified by Vissarion Fisikopoulos, on behalf of Oracle
 // Contributed and/or modified by Adam Wulkiewicz, on behalf of Oracle
 
@@ -11,10 +13,11 @@
 #ifndef BOOST_GEOMETRY_STRATEGIES_SPHERICAL_DISTANCE_CROSS_TRACK_BOX_BOX_HPP
 #define BOOST_GEOMETRY_STRATEGIES_SPHERICAL_DISTANCE_CROSS_TRACK_BOX_BOX_HPP
 
+
+#include <type_traits>
+
 #include <boost/config.hpp>
 #include <boost/concept_check.hpp>
-#include <boost/mpl/if.hpp>
-#include <boost/type_traits/is_void.hpp>
 
 #include <boost/geometry/core/access.hpp>
 #include <boost/geometry/core/assert.hpp>
@@ -44,15 +47,15 @@ class cross_track_box_box_generic
 {
 public :
 
-    template <typename Point, typename PPStrategy, typename PSStrategy>
-    ReturnType static inline diagonal_case(Point topA,
-                                           Point topB,
-                                           Point bottomA,
-                                           Point bottomB,
+    template <typename Point1, typename Point2, typename PPStrategy, typename PSStrategy>
+    static inline ReturnType diagonal_case(Point1 const& topA,
+                                           Point2 const& topB,
+                                           Point1 const& bottomA,
+                                           Point2 const& bottomB,
                                            bool north_shortest,
                                            bool non_overlap,
-                                           PPStrategy pp_strategy,
-                                           PSStrategy ps_strategy)
+                                           PPStrategy const& pp_strategy,
+                                           PSStrategy const& ps_strategy)
     {
         if (north_shortest && non_overlap)
         {
@@ -77,17 +80,17 @@ public :
             typename PPStrategy,
             typename PSStrategy
     >
-    ReturnType static inline apply (Box1 const& box1,
-                                    Box2 const& box2,
-                                    PPStrategy pp_strategy,
-                                    PSStrategy ps_strategy)
+    static inline ReturnType apply(Box1 const& box1,
+                                   Box2 const& box2,
+                                   PPStrategy const& pp_strategy,
+                                   PSStrategy const& ps_strategy)
     {
 
         // this method assumes that the coordinates of the point and
         // the box are normalized
 
-        typedef typename point_type<Box1>::type box_point_type1;
-        typedef typename point_type<Box2>::type box_point_type2;
+        using box_point_type1 = point_type_t<Box1>;
+        using box_point_type2 = point_type_t<Box2>;
 
         box_point_type1 bottom_left1, bottom_right1, top_left1, top_right1;
         geometry::detail::assign_box_corners(box1,
@@ -276,8 +279,8 @@ public:
     template <typename Box1, typename Box2>
     struct return_type
         : services::return_type<Strategy,
-                                typename point_type<Box1>::type,
-                                typename point_type<Box2>::type>
+                                point_type_t<Box1>,
+                                point_type_t<Box2>>
     {};
 
     typedef typename Strategy::radius_type radius_type;
@@ -295,19 +298,19 @@ public:
             Strategy
         >::type pp_comparable_strategy;
 
-    typedef typename boost::mpl::if_
+    typedef std::conditional_t
         <
-            boost::is_same
+            std::is_same
                 <
                     pp_comparable_strategy,
                     Strategy
-                >,
+                >::value,
             typename strategy::distance::services::comparable_type
                 <
                     typename distance_ps_strategy::type
                 >::type,
             typename distance_ps_strategy::type
-        >::type ps_strategy_type;
+        > ps_strategy_type;
 
     // constructors
 
@@ -337,8 +340,8 @@ public:
                 (concepts::PointDistanceStrategy
                     <
                         Strategy,
-                        typename point_type<Box1>::type,
-                        typename point_type<Box2>::type
+                        point_type_t<Box1>,
+                        point_type_t<Box2>
                     >)
             );
 #endif
@@ -428,8 +431,8 @@ public:
         return result_from_distance
             <
                 Strategy,
-                typename point_type<Box1>::type,
-                typename point_type<Box2>::type
+                point_type_t<Box1>,
+                point_type_t<Box2>
             >::apply(s, distance);
     }
 };
@@ -448,17 +451,17 @@ struct default_strategy
     typedef cross_track_box_box
         <
             void,
-            typename boost::mpl::if_
+            std::conditional_t
                 <
-                    boost::is_void<Strategy>,
+                    std::is_void<Strategy>::value,
                     typename default_strategy
                         <
                             point_tag, point_tag,
-                            typename point_type<Box1>::type, typename point_type<Box2>::type,
+                            point_type_t<Box1>, point_type_t<Box2>,
                             spherical_equatorial_tag, spherical_equatorial_tag
                         >::type,
                     Strategy
-                >::type
+                >
         > type;
 };
 

@@ -1,7 +1,8 @@
 // Boost.Geometry
 
-// Copyright (c) 2016-2017 Oracle and/or its affiliates.
+// Copyright (c) 2023-2025 Adam Wulkiewicz, Lodz, Poland.
 
+// Copyright (c) 2016-2019 Oracle and/or its affiliates.
 // Contributed and/or modified by Adam Wulkiewicz, on behalf of Oracle
 
 // Use, modification and distribution is subject to the Boost Software License,
@@ -71,7 +72,7 @@ struct sjoberg_intersection_spherical_02
 
         CT const tan_lat_a2 = tan(lat_a2);
         CT const tan_lat_b2 = tan(lat_b2);
-        
+
         return apply(lon1, lon_a2, lon2, lon_b2,
                      sin_lon1, cos_lon1, sin_lat1, cos_lat1,
                      sin_lon2, cos_lon2, sin_lat2, cos_lat2,
@@ -103,7 +104,7 @@ private:
 
         CT const tan_alpha1_x = cos_lat1 * tan_lat_a2 - sin_lat1 * cos_dlon1;
         CT const tan_alpha2_x = cos_lat2 * tan_lat_b2 - sin_lat2 * cos_dlon2;
-                
+
         CT const c0 = 0;
         bool const is_vertical1 = math::equals(sin_dlon1, c0) || math::equals(tan_alpha1_x, c0);
         bool const is_vertical2 = math::equals(sin_dlon2, c0) || math::equals(tan_alpha2_x, c0);
@@ -132,7 +133,7 @@ private:
         {
             tan_alpha1 = sin_dlon1 / tan_alpha1_x;
             tan_alpha2 = sin_dlon2 / tan_alpha2_x;
-        
+
             CT const T1 = tan_alpha1 * cos_lat1;
             CT const T2 = tan_alpha2 * cos_lat2;
             CT const T1T2 = T1*T2;
@@ -152,12 +153,12 @@ private:
         CT const lon_dist2 = (std::max)((std::min)(math::longitude_difference<radian>(lon1, lon_2),
                                                    math::longitude_difference<radian>(lon_a2, lon_2)),
                                         (std::min)(math::longitude_difference<radian>(lon2, lon_2),
-                                                   math::longitude_difference<radian>(lon_b2, lon_2)));        
+                                                   math::longitude_difference<radian>(lon_b2, lon_2)));
         if (lon_dist2 < lon_dist1)
         {
             lon = lon_2;
         }
-        
+
         CT const sin_lon = sin(lon);
         CT const cos_lon = cos(lon);
 
@@ -177,7 +178,7 @@ private:
             CT const lat_x_2 = tan_alpha2 * cos_lat2;
             tan_lat = lat_y_2 / lat_x_2;
         }
-        
+
         return true;
     }
 };
@@ -206,19 +207,19 @@ inline CT sjoberg_d_lambda_e_sqr(CT const& sin_betaj, CT const& sin_beta,
 {
     using math::detail::bounded;
 
-    if (Order == 0)
+    if (BOOST_GEOMETRY_CONDITION(Order == 0))
     {
         return 0;
     }
 
     CT const c1 = 1;
     CT const c2 = 2;
-        
+
     CT const asin_B = asin(bounded(sin_beta / sqrt_1_Cj_sqr, -c1, c1));
     CT const asin_Bj = asin(sin_betaj / sqrt_1_Cj_sqr);
     CT const L0 = (asin_B - asin_Bj) / c2;
 
-    if (Order == 1)
+    if (BOOST_GEOMETRY_CONDITION(Order == 1))
     {
         return -Cj * e_sqr * L0;
     }
@@ -237,7 +238,7 @@ inline CT sjoberg_d_lambda_e_sqr(CT const& sin_betaj, CT const& sin_beta,
     CT const sqrt_Yj = math::sqrt(-Xj_sqr + one_minus_Cj_sqr);
     CT const L1 = (Cj_sqr_plus_one * (asin_B - asin_Bj) + X * sqrt_Y - Xj * sqrt_Yj) / c16;
 
-    if (Order == 2)
+    if (BOOST_GEOMETRY_CONDITION(Order == 2))
     {
         return -Cj * e_sqr * (L0 + e_sqr * L1);
     }
@@ -251,7 +252,7 @@ inline CT sjoberg_d_lambda_e_sqr(CT const& sin_betaj, CT const& sin_beta,
     CT const Fj = Xj * (-c2 * Xj_sqr + c3 * Cj_sqr + c5);
     CT const L2 = (E * (asin_B - asin_Bj) + F * sqrt_Y - Fj * sqrt_Yj) / c128;
 
-    if (Order == 3)
+    if (BOOST_GEOMETRY_CONDITION(Order == 3))
     {
         return -Cj * e_sqr * (L0 + e_sqr * (L1 + e_sqr * L2));
     }
@@ -405,7 +406,7 @@ public:
         {
             return false;
         }
-        
+
         // NOTE: beta may be slightly out of bounds here but d_lambda handles that
         CT const dLj = d_lambda(sin_beta);
         delta_k = sign_lon_diff * (/*asin_t_t0j*/ - asin_tj_t0j + dLj);
@@ -451,7 +452,7 @@ public:
             delta_k_behind = sign_lon_diff * pi;
             return true;
         }
-        
+
         // beta out of bounds and not close
         if (check_sin_beta
             && ! (is_sin_beta_ok(sin_beta)
@@ -459,7 +460,7 @@ public:
         {
             return false;
         }
-        
+
         // NOTE: beta may be slightly out of bounds here but d_lambda handles that
         CT const dLj = d_lambda(sin_beta);
         delta_k_before = sign_lon_diff * (/*asin_t_t0j*/ - asin_tj_t0j + dLj);
@@ -565,7 +566,6 @@ public:
     {
         CT const c0 = 0;
         CT const dLj = d_lambda(c0);
-        CT const asin_tj_t0j = asin(Cj * tan_betaj / sqrt_1_Cj_sqr);
         return lonj - asin_tj_t0j + dLj;
     }
 
@@ -675,8 +675,8 @@ public:
         CT const f = formula::flattening<CT>(spheroid);
         CT const one_minus_f = c1 - f;
 
-        geodesic_type geod1(lon_a1, lat_a1, alpha_a1, f);
-        geodesic_type geod2(lon_b1, lat_b1, alpha_b1, f);
+        geodesic_type const geod1(lon_a1, lat_a1, alpha_a1, f);
+        geodesic_type const geod2(lon_b1, lat_b1, alpha_b1, f);
 
         // Cj = 1 if on equator <=> sqrt_1_Cj_sqr = 0
         // Cj = 0 if vertical <=> sqrt_1_Cj_sqr = 1
@@ -768,7 +768,7 @@ public:
             }
 
             t = one_minus_f * tan_lat_sph; // tan(beta)
-        }        
+        }
 
         // TODO: no need to calculate atan here if reduced latitudes were used
         //       instead of latitudes above, in sjoberg_intersection_spherical_02
@@ -802,7 +802,7 @@ private:
         CT const c1 = 1;
 
         CT const e_sqr = geod1.e_sqr;
-        
+
         CT lon1_diff = 0;
         CT lon2_diff = 0;
 
@@ -819,8 +819,14 @@ private:
         // Newton-Raphson method
         for (int i = 0; i < max_iterations_02; ++i)
         {
-            CT const sin_beta = sin(beta);
             CT const cos_beta = cos(beta);
+
+            if (math::equals(cos_beta, c0))
+            {
+                return false;
+            }
+
+            CT const sin_beta = sin(beta);
             CT const cos_beta_sqr = math::sqr(cos_beta);
             CT const G = c1 - e_sqr * cos_beta_sqr;
 
@@ -834,6 +840,10 @@ private:
                 if (is_beta_ok)
                 {
                     CT const H = cos_beta_sqr - geod1.Cj_sqr;
+                    if (math::equals(H, c0))
+                    {
+                        return false;
+                    }
                     f1 = geod1.Cj / cos_beta * math::sqrt(G / H);
                 }
                 else
@@ -849,6 +859,15 @@ private:
                 if (is_beta_ok)
                 {
                     CT const H = cos_beta_sqr - geod2.Cj_sqr;
+                    if (math::equals(H, c0))
+                    {
+                        // NOTE: This may happen for segment nearly
+                        // at the equator. Detected for (radian):
+                        // (-0.0872665 -0.0872665, -0.0872665 0.0872665)
+                        // x
+                        // (0 1.57e-07, -0.392699 1.57e-07)
+                        return false;
+                    }
                     f2 = geod2.Cj / cos_beta * math::sqrt(G / H);
                 }
                 else
@@ -864,6 +883,8 @@ private:
             //      In this case sin_beta/sqrt_1_Cj_sqr and t/t0j is not in [-1, 1]
             //   3. f1-f2 may be 0 which means that the intermediate point is on the vertex
             //      In this case it's not possible to check if this is the correct result
+            //   4. f1-f2 may also be 0 in other cases, e.g.
+            //      geodesics are symmetrical wrt equator and longitude directions are different
 
             CT const dbeta_denom = f1 - f2;
             //CT const dbeta_denom = math::abs(f1) + math::abs(f2);
@@ -871,7 +892,7 @@ private:
             if (math::equals(dbeta_denom, c0))
             {
                 return false;
-            }            
+            }
 
             // The sign of dbeta is changed WRT [Sjoberg02]
             CT const dbeta = (lon1_minus_lon2 + lon1_diff - lon2_diff) / dbeta_denom;
@@ -1006,7 +1027,7 @@ private:
             {
                 break;
             }
-                    
+
             bool try_t2 = false;
             converge_07_result result_curr;
             if (converge_07_step_one(CT(sin(beta1)), t1, lon1_minus_lon2, geodesics, lon_sph, result_curr))
@@ -1042,7 +1063,7 @@ private:
                 }
             }
 
-            
+
             if (try_t2)
             {
                 CT t2 = t;
@@ -1135,7 +1156,7 @@ private:
     {
         using math::detail::bounded;
         CT const c1 = 1;
-        
+
         CT k_diff_before = 0;
         CT k_diff_behind = 0;
 
@@ -1172,6 +1193,7 @@ private:
                                geodesic_type const& geod1, geodesic_type const& geod2,
                                CT & t1, CT& t2)
     {
+        CT const c0 = 0;
         CT const c1 = 1;
         CT const c2 = 2;
 
@@ -1196,8 +1218,8 @@ private:
             CT const K_t01_t02 = K * geod1.t0j * geod2.t0j;
             CT const D1 = math::sqrt(A + B);
             CT const D2 = math::sqrt(A - B);
-            CT const t_new1 = K_t01_t02 / D1;
-            CT const t_new2 = K_t01_t02 / D2;
+            CT const t_new1 = math::equals(D1, c0) ? c0 : K_t01_t02 / D1;
+            CT const t_new2 = math::equals(D2, c0) ? c0 : K_t01_t02 / D2;
             CT const t_new3 = -t_new1;
             CT const t_new4 = -t_new2;
 

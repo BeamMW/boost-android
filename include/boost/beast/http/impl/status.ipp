@@ -1,5 +1,5 @@
 //
-// Copyright (c) 2016-2017 Vinnie Falco (vinnie dot falco at gmail dot com)
+// Copyright (c) 2016-2019 Vinnie Falco (vinnie dot falco at gmail dot com)
 //
 // Distributed under the Boost Software License, Version 1.0. (See accompanying
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
@@ -10,15 +10,13 @@
 #ifndef BOOST_BEAST_HTTP_IMPL_STATUS_IPP
 #define BOOST_BEAST_HTTP_IMPL_STATUS_IPP
 
-#include <boost/beast/core/detail/config.hpp>
+#include <boost/beast/http/status.hpp>
 #include <boost/throw_exception.hpp>
 
 namespace boost {
 namespace beast {
 namespace http {
-namespace detail {
 
-template<class = void>
 status
 int_to_status(unsigned v)
 {
@@ -28,6 +26,7 @@ int_to_status(unsigned v)
     case status::continue_:
     case status::switching_protocols:
     case status::processing:
+    case status::early_hints:
         BOOST_FALLTHROUGH;
 
     // 2xx
@@ -73,17 +72,17 @@ int_to_status(unsigned v)
     case status::unsupported_media_type:
     case status::range_not_satisfiable:
     case status::expectation_failed:
+    case status::i_am_a_teapot:
     case status::misdirected_request:
     case status::unprocessable_entity:
     case status::locked:
     case status::failed_dependency:
+    case status::too_early:
     case status::upgrade_required:
     case status::precondition_required:
     case status::too_many_requests:
     case status::request_header_fields_too_large:
-    case status::connection_closed_without_response:
     case status::unavailable_for_legal_reasons:
-    case status::client_closed_request:
         BOOST_FALLTHROUGH;
 
     // 5xx
@@ -98,7 +97,6 @@ int_to_status(unsigned v)
     case status::loop_detected:
     case status::not_extended:
     case status::network_authentication_required:
-    case status::network_connect_timeout_error:
         return static_cast<status>(v);
 
     default:
@@ -107,9 +105,30 @@ int_to_status(unsigned v)
     return status::unknown;
 }
 
-template<class = void>
+status_class
+to_status_class(unsigned v)
+{
+    switch(v / 100)
+    {
+    case 1: return status_class::informational;
+    case 2: return status_class::successful;
+    case 3: return status_class::redirection;
+    case 4: return status_class::client_error;
+    case 5: return status_class::server_error;
+    default:
+        break;
+    }
+    return status_class::unknown;
+}
+
+status_class
+to_status_class(status v)
+{
+    return to_status_class(static_cast<int>(v));
+}
+
 string_view
-status_to_string(unsigned v)
+obsolete_reason(status v)
 {
     switch(static_cast<status>(v))
     {
@@ -117,6 +136,7 @@ status_to_string(unsigned v)
     case status::continue_:                             return "Continue";
     case status::switching_protocols:                   return "Switching Protocols";
     case status::processing:                            return "Processing";
+    case status::early_hints:                           return "Early Hints";
 
     // 2xx
     case status::ok:                                    return "OK";
@@ -159,17 +179,17 @@ status_to_string(unsigned v)
     case status::unsupported_media_type:                return "Unsupported Media Type";
     case status::range_not_satisfiable:                 return "Range Not Satisfiable";
     case status::expectation_failed:                    return "Expectation Failed";
+    case status::i_am_a_teapot:                         return "I'm a teapot";
     case status::misdirected_request:                   return "Misdirected Request";
     case status::unprocessable_entity:                  return "Unprocessable Entity";
     case status::locked:                                return "Locked";
     case status::failed_dependency:                     return "Failed Dependency";
+    case status::too_early:                             return "Too Early";
     case status::upgrade_required:                      return "Upgrade Required";
     case status::precondition_required:                 return "Precondition Required";
     case status::too_many_requests:                     return "Too Many Requests";
     case status::request_header_fields_too_large:       return "Request Header Fields Too Large";
-    case status::connection_closed_without_response:    return "Connection Closed Without Response";
     case status::unavailable_for_legal_reasons:         return "Unavailable For Legal Reasons";
-    case status::client_closed_request:                 return "Client Closed Request";
     // 5xx
     case status::internal_server_error:                 return "Internal Server Error";
     case status::not_implemented:                       return "Not Implemented";
@@ -182,7 +202,6 @@ status_to_string(unsigned v)
     case status::loop_detected:                         return "Loop Detected";
     case status::not_extended:                          return "Not Extended";
     case status::network_authentication_required:       return "Network Authentication Required";
-    case status::network_connect_timeout_error:         return "Network Connect Timeout Error";
 
     default:
         break;
@@ -190,55 +209,6 @@ status_to_string(unsigned v)
     return "<unknown-status>";
 }
 
-template<class = void>
-status_class
-to_status_class(unsigned v)
-{
-    switch(v / 100)
-    {
-    case 1: return status_class::informational;
-    case 2: return status_class::successful;
-    case 3: return status_class::redirection;
-    case 4: return status_class::client_error;
-    case 5: return status_class::server_error;
-    default:
-        break;
-    }
-    return status_class::unknown;
-}
-
-} // detail
-
-inline
-status
-int_to_status(unsigned v)
-{
-    return detail::int_to_status(v);
-}
-
-inline
-status_class
-to_status_class(unsigned v)
-{
-    return detail::to_status_class(v);
-}
-
-inline
-status_class
-to_status_class(status v)
-{
-    return to_status_class(static_cast<int>(v));
-}
-
-inline
-string_view
-obsolete_reason(status v)
-{
-    return detail::status_to_string(
-        static_cast<unsigned>(v));
-}
-
-inline
 std::ostream&
 operator<<(std::ostream& os, status v)
 {

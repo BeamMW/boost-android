@@ -1,6 +1,6 @@
 // Boost.Geometry (aka GGL, Generic Geometry Library)
 
-// Copyright (c) 2017-2018, Oracle and/or its affiliates.
+// Copyright (c) 2017-2021, Oracle and/or its affiliates.
 
 // Contributed and/or modified by Vissarion Fysikopoulos, on behalf of Oracle
 // Contributed and/or modified by Adam Wulkiewicz, on behalf of Oracle.
@@ -14,8 +14,6 @@
 
 #include <boost/config.hpp>
 #include <boost/concept_check.hpp>
-#include <boost/mpl/if.hpp>
-#include <boost/type_traits/is_void.hpp>
 
 #include <boost/geometry/core/access.hpp>
 #include <boost/geometry/core/assert.hpp>
@@ -71,7 +69,7 @@ public:
     template <typename Point, typename Box>
     struct return_type
         : services::return_type<typename distance_ps_strategy::type,
-                                Point, typename point_type<Box>::type>
+                                Point, point_type_t<Box>>
     {};
 
     //constructor
@@ -90,7 +88,7 @@ public:
             (
                 (concepts::PointSegmentDistanceStrategy
                     <
-                        Strategy, Point, typename point_type<Box>::type
+                        Strategy, Point, point_type_t<Box>
                     >)
             );
 #endif
@@ -101,6 +99,11 @@ public:
         return details::cross_track_point_box_generic
                         <return_type>::apply(point, box,
                                              typename distance_ps_strategy::type(m_spheroid));
+    }
+
+    Spheroid model() const
+    {
+        return m_spheroid;
     }
 
 private :
@@ -157,13 +160,11 @@ struct comparable_type<geographic_cross_track_point_box<Strategy, Spheroid, Calc
 template <typename Strategy, typename Spheroid, typename CalculationType>
 struct get_comparable<geographic_cross_track_point_box<Strategy, Spheroid, CalculationType> >
 {
-    typedef geographic_cross_track_point_box<Strategy, Spheroid, CalculationType> this_strategy;
-    typedef typename comparable_type<this_strategy>::type comparable_type;
-
 public:
-    static inline comparable_type apply(this_strategy const&)
+    static inline geographic_cross_track_point_box<Strategy, Spheroid, CalculationType>
+    apply(geographic_cross_track_point_box<Strategy, Spheroid, CalculationType> const& str)
     {
-        return comparable_type();
+        return str;
     }
 };
 
@@ -189,7 +190,7 @@ public:
     {
         result_from_distance
             <
-                Strategy, P, typename point_type<Box>::type
+                Strategy, P, point_type_t<Box>
             >::apply(strategy, distance);
     }
 };

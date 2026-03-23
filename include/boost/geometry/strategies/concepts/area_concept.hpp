@@ -5,6 +5,10 @@
 // Copyright (c) 2009-2012 Mateusz Loskot, London, UK.
 // Copyright (c) 2017 Adam Wulkiewicz, Lodz, Poland.
 
+// This file was modified by Oracle on 2018.
+// Modifications copyright (c) 2018 Oracle and/or its affiliates.
+// Contributed and/or modified by Adam Wulkiewicz, on behalf of Oracle
+
 // Parts of Boost.Geometry are redesigned from Geodan's Geographic Library
 // (geolib/GGL), copyright (c) 1995-2010 Geodan, Amsterdam, the Netherlands.
 
@@ -17,6 +21,9 @@
 
 
 #include <boost/concept_check.hpp>
+#include <boost/core/ignore_unused.hpp>
+
+#include <boost/geometry/geometries/point.hpp>
 
 
 namespace boost { namespace geometry { namespace concepts
@@ -46,14 +53,13 @@ class AreaStrategy
             state_type *st = 0;
 
             // 3) must implement a method apply with the following signature
-            typename geometry::point_type<Geometry>::type const* sp = 0;
+            geometry::point_type_t<Geometry> const* sp = 0;
             str->apply(*sp, *sp, *st);
 
             // 4) must implement a static method result with the following signature
             return_type r = str->result(*st);
 
-            boost::ignore_unused_variable_warning(r);
-            boost::ignore_unused_variable_warning(str);
+            boost::ignore_unused(r, str);
         }
     };
 

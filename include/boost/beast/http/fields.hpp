@@ -1,5 +1,5 @@
 //
-// Copyright (c) 2016-2017 Vinnie Falco (vinnie dot falco at gmail dot com)
+// Copyright (c) 2016-2019 Vinnie Falco (vinnie dot falco at gmail dot com)
 //
 // Distributed under the Boost Software License, Version 1.0. (See accompanying
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
@@ -10,21 +10,21 @@
 #ifndef BOOST_BEAST_HTTP_FIELDS_HPP
 #define BOOST_BEAST_HTTP_FIELDS_HPP
 
-#include <boost/beast/core/detail/config.hpp>
-#include <boost/beast/core/string_param.hpp>
-#include <boost/beast/core/string.hpp>
+#include <boost/beast/http/fields_fwd.hpp>
+
 #include <boost/beast/core/detail/allocator.hpp>
-#include <boost/beast/core/detail/empty_base_optimization.hpp>
+#include <boost/beast/core/detail/config.hpp>
+#include <boost/beast/core/error.hpp>
+#include <boost/beast/core/string.hpp>
 #include <boost/beast/http/field.hpp>
 #include <boost/asio/buffer.hpp>
+#include <boost/core/empty_value.hpp>
 #include <boost/intrusive/list.hpp>
 #include <boost/intrusive/set.hpp>
 #include <boost/optional.hpp>
-#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <memory>
-#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -45,15 +45,14 @@ namespace http {
     is iterated the fields are presented in the order of insertion, with
     fields having the same name following each other consecutively.
 
-    Meets the requirements of @b Fields
+    Meets the requirements of <em>Fields</em>
 
-    @tparam Allocator The allocator to use. This must meet the
-    requirements of @b Allocator.
+    @tparam Allocator The allocator to use.
 */
 template<class Allocator>
 class basic_fields
 #if ! BOOST_BEAST_DOXYGEN
-    : private beast::detail::empty_base_optimization<Allocator>
+    : private boost::empty_value<Allocator>
 #endif
 {
     // Fancy pointers are not supported
@@ -61,9 +60,11 @@ class basic_fields
         std::allocator_traits<Allocator>::pointer>::value,
         "Allocator must use regular pointers");
 
+#ifndef BOOST_BEAST_DOXYGEN
     friend class fields_test; // for `header`
+#endif
 
-    static std::size_t constexpr max_static_buffer = 4096;
+    struct element;
 
     using off_t = std::uint16_t;
 
@@ -71,28 +72,26 @@ public:
     /// The type of allocator used.
     using allocator_type = Allocator;
 
-    /// The type of element used to represent a field 
+    /// The type of element used to represent a field
     class value_type
     {
+#ifndef BOOST_BEAST_DOXYGEN
         friend class basic_fields;
+#endif
 
-        boost::asio::const_buffer
-        buffer() const;
-
-        value_type(field name,
-            string_view sname, string_view value);
-
-        boost::intrusive::list_member_hook<
-            boost::intrusive::link_mode<
-                boost::intrusive::normal_link>>
-                    list_hook_;
-        boost::intrusive::set_member_hook<
-            boost::intrusive::link_mode<
-                boost::intrusive::normal_link>>
-                    set_hook_;
         off_t off_;
         off_t len_;
         field f_;
+
+        char*
+        data() const;
+
+        net::const_buffer
+        buffer() const;
+
+    protected:
+        value_type(field name,
+            string_view sname, string_view value);
 
     public:
         /// Constructor (deleted)
@@ -101,7 +100,7 @@ public:
         /// Assignment (deleted)
         value_type& operator=(value_type const&) = delete;
 
-        /// Returns the field enum, which can be @ref field::unknown
+        /// Returns the field enum, which can be @ref boost::beast::http::field::unknown
         field
         name() const;
 
@@ -118,13 +117,16 @@ public:
 
         The case-comparison operation is defined only for low-ASCII characters.
     */
+#if BOOST_BEAST_DOXYGEN
+    using key_compare = __implementation_defined__;
+#else
     struct key_compare : beast::iless
+#endif
     {
         /// Returns `true` if lhs is less than rhs using a strict ordering
-        template<class String>
         bool
         operator()(
-            String const& lhs,
+            string_view lhs,
             value_type const& rhs) const noexcept
         {
             if(lhs.size() < rhs.name_string().size())
@@ -135,11 +137,10 @@ public:
         }
 
         /// Returns `true` if lhs is less than rhs using a strict ordering
-        template<class String>
         bool
         operator()(
             value_type const& lhs,
-            String const& rhs) const noexcept
+            string_view rhs) const noexcept
         {
             if(lhs.name_string().size() < rhs.size())
                 return true;
@@ -164,32 +165,38 @@ public:
 
     /// The algorithm used to serialize the header
 #if BOOST_BEAST_DOXYGEN
-    using writer = implementation_defined;
+    using writer = __implementation_defined__;
 #else
     class writer;
 #endif
 
 private:
+    struct element
+        : public boost::intrusive::list_base_hook<
+            boost::intrusive::link_mode<
+                boost::intrusive::normal_link>>
+        , public boost::intrusive::set_base_hook<
+            boost::intrusive::link_mode<
+                boost::intrusive::normal_link>>
+        , public value_type
+    {
+        element(field name,
+            string_view sname, string_view value);
+    };
+
     using list_t = typename boost::intrusive::make_list<
-        value_type, boost::intrusive::member_hook<
-            value_type, boost::intrusive::list_member_hook<
-                boost::intrusive::link_mode<
-                    boost::intrusive::normal_link>>,
-                        &value_type::list_hook_>,
-                            boost::intrusive::constant_time_size<
-                                false>>::type;
+        element,
+        boost::intrusive::constant_time_size<false>
+            >::type;
 
     using set_t = typename boost::intrusive::make_multiset<
-        value_type, boost::intrusive::member_hook<value_type,
-            boost::intrusive::set_member_hook<
-                boost::intrusive::link_mode<
-                    boost::intrusive::normal_link>>,
-                        &value_type::set_hook_>,
-                            boost::intrusive::constant_time_size<true>,
-                                boost::intrusive::compare<key_compare>>::type;
+        element,
+        boost::intrusive::constant_time_size<false>,
+        boost::intrusive::compare<key_compare>
+            >::type;
 
     using align_type = typename
-        boost::type_with_alignment<alignof(value_type)>::type;
+        boost::type_with_alignment<alignof(element)>::type;
 
     using rebind_type = typename
         beast::detail::allocator_traits<Allocator>::
@@ -198,11 +205,28 @@ private:
     using alloc_traits =
         beast::detail::allocator_traits<rebind_type>;
 
+    using pocma = typename
+        alloc_traits::propagate_on_container_move_assignment;
+
+    using pocca = typename
+        alloc_traits::propagate_on_container_copy_assignment;
+
+    using pocs = typename
+        alloc_traits::propagate_on_container_swap;
+
     using size_type = typename
         beast::detail::allocator_traits<Allocator>::size_type;
 
 
 public:
+    /// Maximum field name size
+    static std::size_t constexpr max_name_size =
+        (std::numeric_limits<std::uint16_t>::max)() - 2;
+
+    /// Maximum field value size
+    static std::size_t constexpr max_value_size =
+        (std::numeric_limits<std::uint16_t>::max)() - 2;
+
     /// Destructor
     ~basic_fields();
 
@@ -259,7 +283,7 @@ public:
         as if constructed using the same allocator.
     */
     basic_fields& operator=(basic_fields&&) noexcept(
-        alloc_traits::propagate_on_container_move_assignment::value);
+        pocma::value && std::is_nothrow_move_assignable<Allocator>::value);
 
     /// Copy assignment.
     basic_fields& operator=(basic_fields const&);
@@ -271,7 +295,7 @@ public:
 public:
     /// A constant iterator to the field sequence.
 #if BOOST_BEAST_DOXYGEN
-    using const_iterator = implementation_defined;
+    using const_iterator = __implementation_defined__;
 #else
     using const_iterator = typename list_t::const_iterator;
 #endif
@@ -283,7 +307,7 @@ public:
     allocator_type
     get_allocator() const
     {
-        return this->member();
+        return this->get();
     }
 
     //--------------------------------------------------------------------------
@@ -311,7 +335,7 @@ public:
         If more than one field with the specified name exists, the
         first field defined by insertion order is returned.
 
-        @param name The name of the field.
+        @param name The name of the field. It is interpreted as a case-insensitive string.
 
         @return The field value.
 
@@ -335,7 +359,7 @@ public:
         If more than one field with the specified name exists, the
         first field defined by insertion order is returned.
 
-        @param name The name of the field.
+        @param name The name of the field. It is interpreted as a case-insensitive string.
     */
     string_view const
     operator[](string_view name) const;
@@ -415,32 +439,51 @@ public:
         If one or more fields with the same name already exist,
         the new field will be inserted after the last field with
         the matching name, in serialization order.
+        The value can be an empty string.
 
         @param name The field name.
 
-        @param value The value of the field, as a @ref string_param
+        @param value The field value.
+
+        @throws boost::system::system_error Thrown if an error occurs:
+            @li If the size of @c value exceeds @ref max_value_size, the
+            error code will be @ref error::header_field_value_too_large.
     */
     void
-    insert(field name, string_param const& value);
+    insert(field name, string_view value);
+
+    void
+    insert(field, std::nullptr_t) = delete;
 
     /** Insert a field.
 
         If one or more fields with the same name already exist,
         the new field will be inserted after the last field with
         the matching name, in serialization order.
+        The value can be an empty string.
 
-        @param name The field name.
+        @param name The field name. It is interpreted as a case-insensitive string.
 
-        @param value The value of the field, as a @ref string_param
+        @param value The field value.
+
+        @throws boost::system::system_error Thrown if an error occurs:
+            @li If the size of @c name exceeds @ref max_name_size, the
+            error code will be @ref error::header_field_name_too_large.
+            @li If the size of @c value exceeds @ref max_value_size, the
+            error code will be @ref error::header_field_value_too_large.
     */
     void
-    insert(string_view name, string_param const& value);
+    insert(string_view name, string_view value);
+
+    void
+    insert(string_view, std::nullptr_t) = delete;
 
     /** Insert a field.
 
         If one or more fields with the same name already exist,
         the new field will be inserted after the last field with
         the matching name, in serialization order.
+        The value can be an empty string.
 
         @param name The field name.
 
@@ -449,37 +492,89 @@ public:
         must be equal to `to_string(name)` using a case-insensitive
         comparison, otherwise the behavior is undefined.
 
-        @param value The value of the field, as a @ref string_param
+        @param value The field value.
+
+        @throws boost::system::system_error Thrown if an error occurs:
+            @li If the size of @c name_string exceeds @ref max_name_size,
+            the error code will be @ref error::header_field_name_too_large.
+            @li If the size of @c value exceeds @ref max_value_size, the
+            error code will be @ref error::header_field_value_too_large.
     */
     void
     insert(field name, string_view name_string,
-        string_param const& value);
+        string_view value);
+
+    void
+    insert(field, string_view, std::nullptr_t) = delete;
+
+    /** Insert a field.
+
+        If one or more fields with the same name already exist,
+        the new field will be inserted after the last field with
+        the matching name, in serialization order.
+        The value can be an empty string.
+
+        @param name The field name.
+
+        @param name_string The literal text corresponding to the
+        field name. If `name != field::unknown`, then this value
+        must be equal to `to_string(name)` using a case-insensitive
+        comparison, otherwise the behavior is undefined.
+
+        @param value The field value.
+
+        @param ec Set to indicate what error occurred:
+            @li If the size of @c name_string exceeds @ref max_name_size,
+            the error code will be @ref error::header_field_name_too_large.
+            @li If the size of @c value exceeds @ref max_value_size, the
+            error code will be @ref error::header_field_value_too_large.
+    */
+    void
+    insert(field name, string_view name_string,
+        string_view value, error_code& ec);
+
+    void
+    insert(field, string_view, std::nullptr_t, error_code& ec) = delete;
 
     /** Set a field value, removing any other instances of that field.
 
         First removes any values with matching field names, then
-        inserts the new field value.
+        inserts the new field value. The value may be an empty string.
 
         @param name The field name.
 
-        @param value The value of the field, as a @ref string_param
+        @param value The field value.
 
-        @return The field value.
+        @throws boost::system::system_error Thrown if an error occurs:
+            @li If the size of @c value exceeds @ref max_value_size, the
+            error code will be @ref error::header_field_value_too_large.
     */
     void
-    set(field name, string_param const& value);
+    set(field name, string_view value);
+
+    void
+    set(field, std::nullptr_t) = delete;
 
     /** Set a field value, removing any other instances of that field.
 
         First removes any values with matching field names, then
-        inserts the new field value.
+        inserts the new field value. The value can be an empty string.
 
-        @param name The field name.
+        @param name The field name. It is interpreted as a case-insensitive string.
 
-        @param value The value of the field, as a @ref string_param
+        @param value The field value.
+
+        @throws boost::system::system_error Thrown if an error occurs:
+            @li If the size of @c name exceeds @ref max_name_size, the
+            error code will be @ref error::header_field_name_too_large.
+            @li If the size of @c value exceeds @ref max_value_size, the
+            error code will be @ref error::header_field_value_too_large.
     */
     void
-    set(string_view name, string_param const& value);
+    set(string_view name, string_view value);
+
+    void
+    set(string_view, std::nullptr_t) = delete;
 
     /** Remove a field.
 
@@ -519,7 +614,7 @@ public:
         invalidated. Other references and iterators are not
         affected.
 
-        @param name The field name.
+        @param name The field name. It is interpreted as a case-insensitive string.
 
         @return The number of fields removed.
     */
@@ -552,6 +647,20 @@ public:
     //
     //--------------------------------------------------------------------------
 
+    /** Returns `true` if there is a field with the specified name.
+
+        @param name The field name.
+    */
+    bool
+    contains(field name) const;
+
+    /** Returns `true` if there is a field with the specified name.
+
+        @param name The field name. It is interpreted as a case-insensitive string.
+    */
+    bool
+    contains(string_view name) const;
+
     /** Return the number of fields with the specified name.
 
         @param name The field name.
@@ -561,7 +670,7 @@ public:
 
     /** Return the number of fields with the specified name.
 
-        @param name The field name.
+        @param name The field name. It is interpreted as a case-insensitive string.
     */
     std::size_t
     count(string_view name) const;
@@ -584,7 +693,7 @@ public:
         If more than one field with the specified name exists, the
         first field defined by insertion order is returned.
 
-        @param name The field name.
+        @param name The field name. It is interpreted as a case-insensitive string.
 
         @return An iterator to the matching field, or `end()` if
         no match was found.
@@ -594,6 +703,14 @@ public:
 
     /** Returns a range of iterators to the fields with the specified name.
 
+        This function returns the first and last iterators to the ordered
+        fields with the specified name.
+
+        @note The fields represented by the range are ordered. Its elements
+        are guaranteed to match the field ordering of the message. This
+        means users do not need to sort this range when comparing fields
+        of the same name in different messages.
+
         @param name The field name.
 
         @return A range of iterators to fields with the same name,
@@ -602,13 +719,7 @@ public:
     std::pair<const_iterator, const_iterator>
     equal_range(field name) const;
 
-    /** Returns a range of iterators to the fields with the specified name.
-
-        @param name The field name.
-
-        @return A range of iterators to fields with the same name,
-        otherwise an empty range.
-    */
+    /// @copydoc boost::beast::http::basic_fields::equal_range(boost::beast::http::field) const
     std::pair<const_iterator, const_iterator>
     equal_range(string_view name) const;
 
@@ -704,15 +815,27 @@ private:
     template<class OtherAlloc>
     friend class basic_fields;
 
-    value_type&
-    new_element(field name,
-        string_view sname, string_view value);
+    element*
+    try_create_new_element(
+        field name,
+        string_view sname,
+        string_view value,
+        error_code& ec);
+
+    element&
+    new_element(
+        field name,
+        string_view sname,
+        string_view value);
 
     void
-    delete_element(value_type& e);
+    insert_element(element& e);
 
     void
-    set_element(value_type& e);
+    delete_element(element& e);
+
+    void
+    set_element(element& e);
 
     void
     realloc_string(string_view& dest, string_view s);
@@ -755,13 +878,15 @@ private:
     string_view target_or_reason_;
 };
 
+#if BOOST_BEAST_DOXYGEN
 /// A typical HTTP header fields container
 using fields = basic_fields<std::allocator<char>>;
+#endif
 
 } // http
 } // beast
 } // boost
 
-#include <boost/beast/http/impl/fields.ipp>
+#include <boost/beast/http/impl/fields.hpp>
 
 #endif

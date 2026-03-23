@@ -1,6 +1,7 @@
 // Boost.Geometry (aka GGL, Generic Geometry Library)
 
 // Copyright (c) 2007-2012 Barend Gehrels, Amsterdam, the Netherlands.
+// Copyright (c) 2023 Adam Wulkiewicz, Lodz, Poland.
 
 // This file was modified by Oracle on 2017, 2018.
 // Modifications copyright (c) 2017-2018, Oracle and/or its affiliates.
@@ -39,12 +40,13 @@
 // FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 // DEALINGS IN THE SOFTWARE.
 
+#include <algorithm>
 #include <string>
+#include <ostream>
 
-#include <boost/algorithm/string.hpp>
-#include <boost/config.hpp>
 #include <boost/static_assert.hpp>
 
+#include <boost/geometry/core/config.hpp>
 #include <boost/geometry/core/cs.hpp>
 #include <boost/geometry/srs/projections/str_cast.hpp>
 #include <boost/geometry/util/math.hpp>
@@ -123,16 +125,10 @@ struct dms_parser
         bool has_dms[3];
 
         dms_value()
-#if !defined(BOOST_NO_CXX11_UNIFIED_INITIALIZATION_SYNTAX) && (!defined(_MSC_VER) || (_MSC_VER >= 1900)) // workaround for VC++ 12 (aka 2013)
-            : dms{0, 0, 0}
-            , has_dms{false, false, false}
-        {}
-#else
         {
             std::fill(dms, dms + 3, T(0));
             std::fill(has_dms, has_dms + 3, false);
         }
-#endif
     };
 
 
@@ -156,12 +152,12 @@ struct dms_parser
         }
     }
 
-    dms_result<T> apply(std::string const& is) const
+    static inline dms_result<T> apply(std::string const& is)
     {
         return apply(is.c_str());
     }
 
-    dms_result<T> apply(const char* is) const
+    static inline dms_result<T> apply(const char* is)
     {
         dms_value dms;
         bool has_value = false;

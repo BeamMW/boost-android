@@ -11,6 +11,7 @@
 #ifndef BOOST_MSM_BACK_DISPATCH_TABLE_H
 #define BOOST_MSM_BACK_DISPATCH_TABLE_H
 
+#include <cstdint>
 #include <utility>
 
 #include <boost/mpl/reverse_fold.hpp>
@@ -24,10 +25,9 @@
 #include <boost/type_traits/is_same.hpp>
 
 #include <boost/msm/event_traits.hpp>
+#include <boost/msm/back/traits.hpp>
 #include <boost/msm/back/metafunctions.hpp>
 #include <boost/msm/back/common_types.hpp>
-
-BOOST_MPL_HAS_XXX_TRAIT_DEF(is_frow)
 
 namespace boost { namespace msm { namespace back 
 {
@@ -176,7 +176,9 @@ struct dispatch_table
             typedef typename create_stt<Fsm>::type stt; 
             BOOST_STATIC_CONSTANT(int, state_id = 
                 (get_state_id<stt,typename Transition::current_state_type>::value));
-            self->entries[state_id+1] = reinterpret_cast<cell>(&Transition::execute);
+            // reinterpret_cast to uintptr_t to suppress gcc-11 warning
+            self->entries[state_id + 1] = reinterpret_cast<cell>(
+                reinterpret_cast<std::uintptr_t>(&Transition::execute));
         }
         template <class Transition>
         typename ::boost::enable_if<
@@ -208,6 +210,26 @@ struct dispatch_table
         {
             self->entries[0] = &convert_event_and_forward<Transition>::execute;
         }
+        template <class Transition>
+        typename ::boost::disable_if<
+            typename ::boost::is_same<typename Transition::current_state_type,Fsm>::type
+        ,void>::type
+        init_event_base_case(Transition const&, ::boost::mpl::true_ const &, ::boost::mpl::true_ const &) const
+        {
+            typedef typename create_stt<Fsm>::type stt;
+            BOOST_STATIC_CONSTANT(int, state_id =
+                (get_state_id<stt,typename Transition::current_state_type>::value));
+            self->entries[state_id+1] = &convert_event_and_forward<Transition>::execute;
+        }
+        template <class Transition>
+        typename ::boost::enable_if<
+            typename ::boost::is_same<typename Transition::current_state_type,Fsm>::type
+        ,void>::type
+        init_event_base_case(Transition const&, ::boost::mpl::true_ const &, ::boost::mpl::true_ const &) const
+        {
+            self->entries[0] = &convert_event_and_forward<Transition>::execute;
+        }
+        // end version for kleene
 
         // version for transition event base of our event
         // first for all transitions, then for internal ones of a fsm
@@ -400,7 +422,10 @@ struct dispatch_table
     }
 
     // The singleton instance.
-    static const dispatch_table instance;
+    static const dispatch_table& instance() {
+        static dispatch_table table;
+        return table;
+    }
 
  public: // data members
      // +1 => 0 is reserved for this fsm (internal transitions)

@@ -177,10 +177,10 @@ public:
     }
 
     /** Returns the smallest value that the generator can produce. */
-    static result_type min BOOST_PREVENT_MACRO_SUBSTITUTION ()
+    static BOOST_CONSTEXPR result_type min BOOST_PREVENT_MACRO_SUBSTITUTION ()
     { return 0; }
     /** Returns the largest value that the generator can produce. */
-    static result_type max BOOST_PREVENT_MACRO_SUBSTITUTION ()
+    static BOOST_CONSTEXPR result_type max BOOST_PREVENT_MACRO_SUBSTITUTION ()
     { return boost::low_bits_mask_t<w>::sig_bits; }
 
     /** Produces the next value of the generator. */
@@ -434,10 +434,7 @@ private:
         // already know what they are.
         for(std::size_t j = 0; j < num_bits; ++j) {
             if(tmp.i >= n) tmp.twist();
-            if(j == num_bits - 1)
-                assert((tmp.x[tmp.i] & 1) == 1);
-            else
-                assert((tmp.x[tmp.i] & 1) == 0);
+            assert((tmp.x[tmp.i] & 1) == (j == num_bits - 1));
             ++tmp.i;
         }
         detail::polynomial phi;

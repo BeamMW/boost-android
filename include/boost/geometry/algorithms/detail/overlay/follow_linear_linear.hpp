@@ -2,8 +2,8 @@
 
 // Copyright (c) 2017 Adam Wulkiewicz, Lodz, Poland.
 
-// Copyright (c) 2014-2017, Oracle and/or its affiliates.
-
+// Copyright (c) 2014-2024, Oracle and/or its affiliates.
+// Contributed and/or modified by Vissarion Fysikopoulos, on behalf of Oracle
 // Contributed and/or modified by Menelaos Karavelas, on behalf of Oracle
 // Contributed and/or modified by Adam Wulkiewicz, on behalf of Oracle
 
@@ -18,7 +18,10 @@
 #include <algorithm>
 #include <iterator>
 
-#include <boost/range.hpp>
+#include <boost/range/begin.hpp>
+#include <boost/range/end.hpp>
+#include <boost/range/size.hpp>
+#include <boost/range/value_type.hpp>
 #include <boost/throw_exception.hpp>
 
 #include <boost/geometry/core/assert.hpp>
@@ -34,9 +37,12 @@
 
 #include <boost/geometry/algorithms/detail/turns/debug_turn.hpp>
 
+#include <boost/geometry/algorithms/detail/tupled_output.hpp>
+
 #include <boost/geometry/algorithms/convert.hpp>
 #include <boost/geometry/algorithms/not_implemented.hpp>
 
+#include <boost/geometry/util/condition.hpp>
 
 namespace boost { namespace geometry
 {
@@ -54,7 +60,7 @@ namespace following { namespace linear
 // follower for linear/linear geometries set operations
 
 template <typename Turn, typename Operation>
-static inline bool is_entering(Turn const& turn,
+inline bool is_entering(Turn const& turn,
                                Operation const& operation)
 {
     if ( turn.method != method_touch && turn.method != method_touch_interior )
@@ -67,8 +73,8 @@ static inline bool is_entering(Turn const& turn,
 
 
 template <typename Turn, typename Operation>
-static inline bool is_staying_inside(Turn const& turn,
-                                     Operation const& operation, 
+inline bool is_staying_inside(Turn const& turn,
+                                     Operation const& operation,
                                      bool entered)
 {
     if ( !entered )
@@ -86,7 +92,7 @@ static inline bool is_staying_inside(Turn const& turn,
 
 
 template <typename Turn, typename Operation>
-static inline bool is_leaving(Turn const& turn,
+inline bool is_leaving(Turn const& turn,
                               Operation const& operation,
                               bool entered)
 {
@@ -119,7 +125,7 @@ static inline bool is_leaving(Turn const& turn,
 
 
 template <typename Turn, typename Operation>
-static inline bool is_isolated_point(Turn const& turn,
+inline bool is_isolated_point(Turn const& turn,
                                      Operation const& operation,
                                      bool entered)
 {
@@ -161,29 +167,36 @@ static inline bool is_isolated_point(Turn const& turn,
 
 
 
-
-
-
-
+// GeometryOut - linestring or tuple of at least point and linestring
 template
 <
-    typename LinestringOut,
+    typename GeometryOut,
     typename Linestring,
     typename Linear,
     overlay_type OverlayType,
     bool FollowIsolatedPoints,
     bool FollowContinueTurns
 >
-class follow_linestring_linear_linestring
+class follow_linestring_linear
 {
 protected:
     // allow spikes (false indicates: do not remove spikes)
-    typedef following::action_selector<OverlayType, false> action;
+    using action = following::action_selector<OverlayType, false>;
+
+    using linear = geometry::detail::output_geometry_access
+        <
+            GeometryOut, linestring_tag, linestring_tag
+        >;
+    using pointlike = geometry::detail::output_geometry_access
+        <
+            GeometryOut, point_tag, linestring_tag
+        >;
 
     template
     <
         typename TurnIterator,
         typename TurnOperationIterator,
+        typename LinestringOut,
         typename SegmentIdentifier,
         typename OutputIterator,
         typename SideStrategy
@@ -199,9 +212,6 @@ protected:
                  OutputIterator oit,
                  SideStrategy const& strategy)
     {
-        // We don't rescale linear/linear
-        detail::no_rescale_policy robust_policy;
-
         if ( is_entering(*it, *op_it) )
         {
             detail::turns::debug_turn(*it, *op_it, "-> Entering");
@@ -209,10 +219,12 @@ protected:
             entered = true;
             if ( enter_count == 0 )
             {
-                action::enter(current_piece, linestring,
+                action::enter(current_piece,
+                              linestring,
                               current_segment_id,
                               op_it->seg_id.segment_index,
-                              it->point, *op_it, strategy, robust_policy, oit);
+                              it->point, *op_it, strategy,
+                              linear::get(oit));
             }
             ++enter_count;
         }
@@ -224,23 +236,25 @@ protected:
             if ( enter_count == 0 )
             {
                 entered = false;
-                action::leave(current_piece, linestring,
+                action::leave(current_piece,
+                              linestring,
                               current_segment_id,
                               op_it->seg_id.segment_index,
-                              it->point, *op_it, strategy, robust_policy, oit);
+                              it->point, *op_it, strategy,
+                              linear::get(oit));
             }
         }
-        else if ( FollowIsolatedPoints
+        else if ( BOOST_GEOMETRY_CONDITION(FollowIsolatedPoints)
                   && is_isolated_point(*it, *op_it, entered) )
         {
             detail::turns::debug_turn(*it, *op_it, "-> Isolated point");
 
-            action::isolated_point(current_piece, linestring,
-                                   current_segment_id,
-                                   op_it->seg_id.segment_index,
-                                   it->point, *op_it, oit);
+            action::template isolated_point
+                <
+                    typename pointlike::type
+                >(it->point, pointlike::get(oit));
         }
-        else if ( FollowContinueTurns
+        else if ( BOOST_GEOMETRY_CONDITION(FollowContinueTurns)
                   && is_staying_inside(*it, *op_it, entered) )
         {
             detail::turns::debug_turn(*it, *op_it, "-> Staying inside");
@@ -253,6 +267,7 @@ protected:
     template
     <
         typename SegmentIdentifier,
+        typename LinestringOut,
         typename OutputIterator,
         typename SideStrategy
     >
@@ -266,9 +281,6 @@ protected:
     {
         if ( action::is_entered(entered) )
         {
-            // We don't rescale linear/linear
-            detail::no_rescale_policy robust_policy;
-
             detail::copy_segments::copy_segments_linestring
                 <
                     false, false // do not reverse; do not remove spikes
@@ -276,14 +288,13 @@ protected:
                          current_segment_id,
                          static_cast<signed_size_type>(boost::size(linestring) - 1),
                          strategy,
-                         robust_policy,
                          current_piece);
         }
 
         // Output the last one, if applicable
         if (::boost::size(current_piece) > 1)
         {
-            *oit++ = current_piece;
+            *linear::get(oit)++ = current_piece;
         }
 
         return oit;
@@ -300,7 +311,7 @@ public:
         // Iterate through all intersection points (they are
         // ordered along the each line)
 
-        LinestringOut current_piece;
+        typename linear::type current_piece;
         geometry::segment_identifier current_segment_id(0, -1, -1, -1);
 
         bool entered = false;
@@ -309,21 +320,17 @@ public:
         for (TurnIterator it = first; it != beyond; ++it)
         {
             oit = process_turn(it, boost::begin(it->operations),
-                               entered, enter_count, 
+                               entered, enter_count,
                                linestring,
                                current_piece, current_segment_id,
                                oit,
                                strategy);
         }
 
-#if ! defined(BOOST_GEOMETRY_OVERLAY_NO_THROW)
         if (enter_count != 0)
         {
-            BOOST_THROW_EXCEPTION(inconsistent_turns_exception());
+           return oit;
         }
-#else
-        BOOST_GEOMETRY_ASSERT(enter_count == 0);
-#endif
 
         return process_end(entered, linestring,
                            current_segment_id, current_piece,
@@ -344,8 +351,8 @@ template
     bool FollowIsolatedPoints,
     bool FollowContinueTurns
 >
-class follow_multilinestring_linear_linestring
-    : follow_linestring_linear_linestring
+class follow_multilinestring_linear
+    : follow_linestring_linear
         <
             LinestringOut,
             typename boost::range_value<MultiLinestring>::type,
@@ -356,20 +363,20 @@ class follow_multilinestring_linear_linestring
         >
 {
 protected:
-    typedef typename boost::range_value<MultiLinestring>::type Linestring;
+    using linestring_t = typename boost::range_value<MultiLinestring>::type;
 
-    typedef follow_linestring_linear_linestring
+    using base_t = follow_linestring_linear
         <
-            LinestringOut, Linestring, Linear,
+            LinestringOut, linestring_t, Linear,
             OverlayType, FollowIsolatedPoints, FollowContinueTurns
-        > Base;
+        >;
 
-    typedef following::action_selector<OverlayType> action;
+    using action = following::action_selector<OverlayType>;
 
-    typedef typename boost::range_iterator
+    using linestring_iterator = typename boost::range_iterator
         <
             MultiLinestring const
-        >::type linestring_iterator;
+        >::type;
 
 
     template <typename OutputIt, overlay_type OT>
@@ -432,10 +439,10 @@ public:
     {
         BOOST_GEOMETRY_ASSERT( first != beyond );
 
-        typedef copy_linestrings_in_range
+        using copy_linestrings = copy_linestrings_in_range
             <
                 OutputIterator, OverlayType
-            > copy_linestrings;
+            >;
 
         linestring_iterator ls_first = boost::begin(multilinestring);
         linestring_iterator ls_beyond = boost::end(multilinestring);
@@ -457,7 +464,7 @@ public:
             per_ls_next = std::find_if(per_ls_current, beyond,
                                        has_other_multi_id(current_multi_id));
 
-            oit = Base::apply(*(ls_first + current_multi_id),
+            oit = base_t::apply(*(ls_first + current_multi_id),
                               linear, per_ls_current, per_ls_next, oit, strategy);
 
             signed_size_type next_multi_id = -1;
@@ -492,11 +499,10 @@ template
     overlay_type OverlayType,
     bool FollowIsolatedPoints,
     bool FollowContinueTurns,
-    typename TagOut = typename tag<LinestringOut>::type,
-    typename TagIn1 = typename tag<Geometry1>::type
+    typename TagIn1 = tag_t<Geometry1>
 >
 struct follow
-    : not_implemented<LinestringOut, Geometry1>
+    : not_implemented<Geometry1>
 {};
 
 
@@ -514,8 +520,8 @@ struct follow
     <
         LinestringOut, Linestring, Linear,
         OverlayType, FollowIsolatedPoints, FollowContinueTurns,
-        linestring_tag, linestring_tag
-    > : follow_linestring_linear_linestring
+        linestring_tag
+    > : follow_linestring_linear
         <
             LinestringOut, Linestring, Linear,
             OverlayType, FollowIsolatedPoints, FollowContinueTurns
@@ -536,8 +542,8 @@ struct follow
     <
         LinestringOut, MultiLinestring, Linear,
         OverlayType, FollowIsolatedPoints, FollowContinueTurns,
-        linestring_tag, multi_linestring_tag
-    > : follow_multilinestring_linear_linestring
+        multi_linestring_tag
+    > : follow_multilinestring_linear
         <
             LinestringOut, MultiLinestring, Linear,
             OverlayType, FollowIsolatedPoints, FollowContinueTurns

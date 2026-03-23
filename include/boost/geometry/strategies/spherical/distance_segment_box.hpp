@@ -1,7 +1,8 @@
 // Boost.Geometry (aka GGL, Generic Geometry Library)
 
-// Copyright (c) 2018 Oracle and/or its affiliates.
+// Copyright (c) 2018-2021 Oracle and/or its affiliates.
 // Contributed and/or modified by Vissarion Fisikopoulos, on behalf of Oracle
+// Contributed and/or modified by Adam Wulkiewicz, on behalf of Oracle
 
 // Use, modification and distribution is subject to the Boost Software License,
 // Version 1.0. (See accompanying file LICENSE_1_0.txt or copy at
@@ -10,7 +11,22 @@
 #ifndef BOOST_GEOMETRY_STRATEGIES_SPHERICAL_DISTANCE_SEGMENT_BOX_HPP
 #define BOOST_GEOMETRY_STRATEGIES_SPHERICAL_DISTANCE_SEGMENT_BOX_HPP
 
+#include <type_traits>
+
 #include <boost/geometry/algorithms/detail/distance/segment_to_box.hpp>
+#include <boost/geometry/algorithms/envelope.hpp>
+
+#include <boost/geometry/strategies/distance.hpp>
+#include <boost/geometry/strategies/normalize.hpp>
+#include <boost/geometry/strategies/spherical/disjoint_box_box.hpp>
+#include <boost/geometry/strategies/spherical/distance_cross_track.hpp>
+#include <boost/geometry/strategies/spherical/distance_cross_track_point_box.hpp>
+#include <boost/geometry/strategies/spherical/point_in_point.hpp>
+#include <boost/geometry/strategies/cartesian/point_in_box.hpp> // spherical
+#include <boost/geometry/strategies/spherical/ssf.hpp>
+
+#include <boost/geometry/util/numeric_cast.hpp>
+
 
 namespace boost { namespace geometry
 {
@@ -27,9 +43,7 @@ struct generic_segment_box
             typename ReturnType,
             typename SegmentPoint,
             typename BoxPoint,
-            typename SegmentBoxStrategy,
-            typename AzimuthStrategy,
-            typename EnvelopeSegmentStrategy
+            typename Strategies
     >
     static inline ReturnType segment_below_of_box(
             SegmentPoint const& p0,
@@ -38,20 +52,32 @@ struct generic_segment_box
             BoxPoint const& top_right,
             BoxPoint const& bottom_left,
             BoxPoint const& bottom_right,
-            SegmentBoxStrategy const& sb_strategy,
-            AzimuthStrategy & az_strategy,
-            EnvelopeSegmentStrategy & es_strategy)
+            Strategies const& strategies)
     {
         ReturnType result;
         typename LessEqual::other less_equal;
-        typedef geometry::model::segment<SegmentPoint> Segment;
-        typedef typename cs_tag<Segment>::type segment_cs_type;
+        typedef geometry::model::segment<SegmentPoint> segment_type;
+        // if cs_tag is spherical_tag check segment's cs_tag with spherical_equatorial_tag as default
+        typedef std::conditional_t
+            <
+                std::is_same<typename Strategies::cs_tag, spherical_tag>::value,
+                std::conditional_t
+                    <
+                        std::is_same
+                            <
+                                geometry::cs_tag_t<segment_type>,
+                                spherical_polar_tag
+                            >::value,
+                        spherical_polar_tag, spherical_equatorial_tag
+                    >,
+                typename Strategies::cs_tag
+            > cs_tag;
         typedef geometry::detail::disjoint::
-                disjoint_segment_box_sphere_or_spheroid<segment_cs_type>
+                disjoint_segment_box_sphere_or_spheroid<cs_tag>
                 disjoint_sb;
         typedef typename disjoint_sb::disjoint_info disjoint_info_type;
 
-        Segment seg(p0, p1);
+        segment_type seg(p0, p1);
 
         geometry::model::box<BoxPoint> input_box;
         geometry::set_from_radian<geometry::min_corner, 0>
@@ -65,8 +91,14 @@ struct generic_segment_box
 
         SegmentPoint p_max;
 
+        // TODO: Think about rewriting this and simply passing strategies
+        //       The problem is that this algorithm is called by disjoint(S/B) strategies.
         disjoint_info_type disjoint_result = disjoint_sb::
-                apply(seg, input_box, az_strategy, p_max);
+                apply(seg, input_box, p_max,
+                      strategies.azimuth(),
+                      strategies.normalize(p0),
+                      strategies.covered_by(p0, input_box), // disjoint
+                      strategies.disjoint(input_box, input_box));
 
         if (disjoint_result == disjoint_info_type::intersect) //intersect
         {
@@ -75,33 +107,41 @@ struct generic_segment_box
         // disjoint but vertex not computed
         if (disjoint_result == disjoint_info_type::disjoint_no_vertex)
         {
-            typedef typename coordinate_type<SegmentPoint>::type CT;
+            using coor_t = coordinate_type_t<SegmentPoint>;
 
             geometry::model::box<SegmentPoint> mbr;
-            geometry::envelope(seg, mbr, es_strategy);
+            geometry::envelope(seg, mbr, strategies);
 
-            CT lon1 = geometry::get_as_radian<0>(p0);
-            CT lat1 = geometry::get_as_radian<1>(p0);
-            CT lon2 = geometry::get_as_radian<0>(p1);
-            CT lat2 = geometry::get_as_radian<1>(p1);
+            coor_t lon1 = geometry::get_as_radian<0>(p0);
+            coor_t lat1 = geometry::get_as_radian<1>(p0);
+            coor_t lon2 = geometry::get_as_radian<0>(p1);
+            coor_t lat2 = geometry::get_as_radian<1>(p1);
 
-            CT vertex_lat;
-            CT lat_sum = lat1 + lat2;
-            if (lat_sum > CT(0))
+            if (lon1 > lon2)
+            {
+                std::swap(lon1, lon2);
+                std::swap(lat1, lat2);
+            }
+
+            coor_t vertex_lat;
+            coor_t lat_sum = lat1 + lat2;
+            if (lat_sum > coor_t(0))
             {
                 vertex_lat = geometry::get_as_radian<geometry::max_corner, 1>(mbr);
             } else {
                 vertex_lat = geometry::get_as_radian<geometry::min_corner, 1>(mbr);
             }
 
-            CT alp1;
-            az_strategy.apply(lon1, lat1, lon2, lat2, alp1);
-            CT vertex_lon = geometry::formula::vertex_longitude
+            coor_t alp1;
+            strategies.azimuth().apply(lon1, lat1, lon2, lat2, alp1);
+
+            // TODO: formula should not call strategy!
+            coor_t vertex_lon = geometry::formula::vertex_longitude
                     <
-                    CT,
-                    segment_cs_type
+                        coor_t,
+                        cs_tag
                     >::apply(lon1, lat1, lon2, lat2,
-                             vertex_lat, alp1, az_strategy);
+                             vertex_lat, alp1, strategies.azimuth());
 
             geometry::set_from_radian<0>(p_max, vertex_lon);
             geometry::set_from_radian<1>(p_max, vertex_lat);
@@ -111,21 +151,22 @@ struct generic_segment_box
         if (less_equal(geometry::get_as_radian<0>(bottom_left),
                        geometry::get_as_radian<0>(p_max)))
         {
-            result = boost::numeric_cast<ReturnType>(typename
-                        SegmentBoxStrategy::distance_ps_strategy::type().apply(bottom_left, p0, p1));
+            result = util::numeric_cast<ReturnType>(
+                strategies.distance(bottom_left, seg).apply(bottom_left, p0, p1));
         }
         else
         {
+            // TODO: The strategy should not call the algorithm like that
             result = geometry::detail::distance::segment_to_box_2D
-                    <
-                        ReturnType,
-                        SegmentPoint,
-                        BoxPoint,
-                        SegmentBoxStrategy
-                    >::template call_above_of_box
-                    <
-                    typename LessEqual::other
-                    >(p1, p0, p_max, bottom_right, sb_strategy);
+                        <
+                            ReturnType,
+                            SegmentPoint,
+                            BoxPoint,
+                            Strategies
+                        >::template call_above_of_box
+                            <
+                                typename LessEqual::other
+                            >(p1, p0, p_max, bottom_right, strategies);
         }
         return result;
     }
@@ -175,54 +216,48 @@ struct spherical_segment_box
           >
     {};
 
-    // strategy getters
+    using cs_tag = spherical_tag;
 
-    // point-point strategy getters
-    struct distance_pp_strategy
-    {
-        typedef Strategy type;
-    };
+    // constructors
 
-    inline typename distance_pp_strategy::type get_distance_pp_strategy() const
-    {
-        return typename distance_pp_strategy::type();
-    }
-    // point-segment strategy getters
-    struct distance_ps_strategy
-    {
-        typedef cross_track<CalculationType, Strategy> type;
-    };
+    inline spherical_segment_box()
+    {}
 
-    inline typename distance_ps_strategy::type get_distance_ps_strategy() const
+    explicit inline spherical_segment_box(typename Strategy::radius_type const& r)
+        : m_strategy(r)
+    {}
+
+    inline spherical_segment_box(Strategy const& s)
+        : m_strategy(s)
+    {}
+
+    typename Strategy::radius_type radius() const
     {
-        return typename distance_ps_strategy::type();
+        return m_strategy.radius();
     }
 
     // methods
 
-    template <typename LessEqual, typename ReturnType,
-              typename SegmentPoint, typename BoxPoint>
+    template
+    <
+        typename LessEqual, typename ReturnType,
+        typename SegmentPoint, typename BoxPoint,
+        typename Strategies
+    >
     inline ReturnType segment_below_of_box(SegmentPoint const& p0,
-                                   SegmentPoint const& p1,
-                                   BoxPoint const& top_left,
-                                   BoxPoint const& top_right,
-                                   BoxPoint const& bottom_left,
-                                   BoxPoint const& bottom_right) const
+                                           SegmentPoint const& p1,
+                                           BoxPoint const& top_left,
+                                           BoxPoint const& top_right,
+                                           BoxPoint const& bottom_left,
+                                           BoxPoint const& bottom_right,
+                                           Strategies const& strategies) const
     {
-        typedef typename azimuth::spherical<CalculationType> azimuth_strategy_type;
-        azimuth_strategy_type az_strategy;
-
-        typedef typename envelope::spherical_segment<CalculationType>
-                                             envelope_segment_strategy_type;
-        envelope_segment_strategy_type es_strategy;
-
         return generic_segment_box::segment_below_of_box
                <
                     LessEqual,
                     ReturnType
                >(p0,p1,top_left,top_right,bottom_left,bottom_right,
-                 spherical_segment_box<CalculationType>(),
-                 az_strategy, es_strategy);
+                 strategies);
     }
 
     template <typename SPoint, typename BPoint>
@@ -239,6 +274,8 @@ struct spherical_segment_box
                                    top_left, top_right);
     }
 
+private:
+    Strategy m_strategy;
 };
 
 #ifndef DOXYGEN_NO_STRATEGY_SPECIALIZATIONS
